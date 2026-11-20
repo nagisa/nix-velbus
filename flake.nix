@@ -16,9 +16,15 @@
             };
         };
 
-        nixosModules.default = { config, lib, pkgs, ... }:
+        nixosModules.default = { config, lib, pkgs, utils, ... }:
         let
             cfg = config.services.velbustcp;
+            serial = cfg.settings.serial or {};
+            # A port only counts when autodiscovery, on by default, is off.
+            serialDevice =
+                if serial ? port && !(serial.autodiscover or true)
+                then "${utils.escapeSystemdPath serial.port}.device"
+                else null;
         in with lib; {
             options.services.velbustcp = {
                 enable = mkEnableOption "Enable the Velbus TCP Gateway service.";
@@ -49,7 +55,9 @@
                     # It is possible to specify specific IP addresses you want to bind to, and
                     # binding may fail somewhat silently (the service will continue running.)
                     wants = [ "network.target" ];
-                    wantedBy = [ "multi-user.target" ];
+                    bindsTo = optional (serialDevice != null) serialDevice;
+                    after = optional (serialDevice != null) serialDevice;
+                    wantedBy = [ "multi-user.target" ] ++ optional (serialDevice != null) serialDevice;
                     serviceConfig = {
                         Restart = "on-failure";
                         ExecStart = "${cfg.package}/bin/velbustcp --settings=${pkgs.writeText "velbustcp-settings.json" (builtins.toJSON cfg.settings)}";
